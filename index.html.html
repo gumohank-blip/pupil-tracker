@@ -1,0 +1,1837 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="瞳孔測量" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>瞳孔比例測量工具 (Pupil/Iris Tracker)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            night: {
+              bg: '#0b0f17',
+              card: '#111827',
+              elevated: '#1a2333',
+              border: '#243146',
+              text: '#e2e8f0',
+              muted: '#8899b0'
+            }
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', '"PingFang TC"', '"Noto Sans TC"', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+    html, body {
+      background-color: #0b0f17;
+      color: #e2e8f0;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+
+    /* Prevent scroll while dragging inside canvas viewport */
+    .canvas-touch-zone {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* iOS Safari bulletproof file input overlay */
+    .ios-file-label {
+      position: relative;
+      overflow: hidden;
+    }
+    .ios-file-input {
+      opacity: 0;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    /* Large touch-friendly sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+      height: 36px;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 26px;
+      width: 26px;
+      border-radius: 9999px;
+      background: #cbd5e1;
+      border: 2px solid #0b0f17;
+      margin-top: -10px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    }
+    input[type="range"].slider-cyan::-webkit-slider-thumb {
+      background: #38bdf8;
+    }
+    input[type="range"].slider-amber::-webkit-slider-thumb {
+      background: #f59e0b;
+    }
+    input[type="range"].slider-slate::-webkit-slider-thumb {
+      background: #94a3b8;
+    }
+
+    /* Safe area spacing for iPhone home indicator */
+    .pb-safe {
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
+    }
+    .bottom-nav-safe {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    /* Dark datetime-local icon */
+    input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.8);
+      opacity: 0.75;
+    }
+  </style>
+</head>
+<body class="bg-night-bg text-night-text font-sans antialiased min-h-screen overflow-x-hidden">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-night-bg/92 backdrop-blur-md border-b border-night-border/80 px-4 py-3">
+    <div class="max-w-lg mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-full bg-night-elevated border border-sky-400/50 flex items-center justify-center shrink-0">
+          <div class="w-3.5 h-3.5 rounded-full bg-amber-500/85 border border-amber-300/70"></div>
+        </div>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight text-slate-100 leading-tight">瞳孔比例測量工具</h1>
+          <p class="text-[11px] text-night-muted leading-tight">Pupil / Iris Tracker · 低眩光暗黑模式</p>
+        </div>
+      </div>
+      <span id="header-count-pill" class="text-xs px-2.5 py-1 rounded-full bg-night-elevated border border-night-border text-night-muted">
+        0 筆紀錄
+      </span>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-lg mx-auto px-3.5 pt-3 pb-safe space-y-3.5">
+
+    <!-- ==================== TAB 1: 測量紀錄 ==================== -->
+    <section id="tab-measure" class="space-y-3.5">
+
+      <!-- 1. Photo Input Bar (iOS Safari Bulletproof) -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- Native iOS Picker (Camera / Photo Library / Files) -->
+        <label class="ios-file-label min-h-[52px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-sky-950/70 border border-sky-500/50 text-sky-100 font-medium text-sm active:scale-[0.98] transition shadow-sm">
+          <span>📷 拍照 / 選取相片</span>
+          <input id="input-photo" type="file" accept="image/*" class="ios-file-input" />
+        </label>
+
+        <!-- Synthetic Demo Eye -->
+        <button id="btn-load-demo" type="button" class="min-h-[52px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-2xl bg-night-card border border-amber-500/40 text-amber-200 font-medium text-sm active:scale-[0.98] transition shadow-sm">
+          <span>🧪 載入範例眼睛</span>
+        </button>
+      </div>
+
+      <!-- Status & Diagnostic Banner -->
+      <div id="load-status-banner" class="hidden rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border"></div>
+
+      <!-- 2. Live Readout Card -->
+      <div class="rounded-2xl bg-night-card border border-night-border p-3.5 shadow-lg">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-night-muted">瞳孔 / 虹膜比例</div>
+            <div class="flex items-baseline gap-1.5 mt-0.5">
+              <span id="readout-ratio" class="text-4xl font-bold tabular-nums text-amber-400 tracking-tight">47.0%</span>
+              <span class="text-[11px] px-1.5 py-0.5 rounded bg-night-elevated text-night-muted">即時</span>
+            </div>
+          </div>
+
+          <div class="text-right border-l border-night-border pl-3.5">
+            <div class="text-[11px] text-night-muted">預估瞳孔直徑</div>
+            <div class="text-2xl font-semibold tabular-nums text-sky-300 mt-0.5">
+              <span id="readout-mm">5.5</span> <span class="text-xs font-normal text-night-muted">mm</span>
+            </div>
+            <!-- Configurable Iris WTW (default 11.7 mm) -->
+            <div class="flex items-center justify-end gap-1.5 mt-1">
+              <span class="text-[11px] text-night-muted">虹膜基準</span>
+              <button id="btn-wtw-minus" type="button" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 flex items-center justify-center active:bg-slate-700" aria-label="減少虹膜基準">−</button>
+              <span id="wtw-display" class="text-xs font-medium tabular-nums text-slate-200 w-11 text-center">11.7</span>
+              <button id="btn-wtw-plus" type="button" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 flex items-center justify-center active:bg-slate-700" aria-label="增加虹膜基準">+</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Interactive Measurement Viewport -->
+      <div class="rounded-2xl bg-night-card border border-night-border p-3 space-y-3">
+        <!-- Top Action Row: Drag Mode + Auto-Detect + Reset -->
+        <div class="flex items-center gap-2">
+          <div class="flex-1 grid grid-cols-2 p-1 rounded-xl bg-night-bg border border-night-border">
+            <button id="mode-caliper" type="button" class="min-h-[38px] rounded-lg text-xs font-medium transition bg-night-elevated text-sky-300 shadow">
+              移動標尺中心
+            </button>
+            <button id="mode-pan" type="button" class="min-h-[38px] rounded-lg text-xs font-medium transition text-night-muted">
+              移動照片
+            </button>
+          </div>
+          <button id="btn-auto-detect" type="button" class="min-h-[44px] px-3 rounded-xl bg-amber-950/70 border border-amber-500/50 text-xs font-medium text-amber-200 active:scale-[0.98] transition whitespace-nowrap">
+            ✨ 自動偵測邊界
+          </button>
+          <button id="btn-reset-view" type="button" class="min-h-[44px] px-2.5 rounded-xl bg-night-bg border border-night-border text-xs text-night-muted active:text-slate-200 whitespace-nowrap">
+            重設
+          </button>
+        </div>
+
+        <!-- Dual-Layer Square Canvas -->
+        <div id="canvas-wrapper" class="canvas-touch-zone relative w-full aspect-square rounded-xl overflow-hidden bg-[#06090f] border border-night-border">
+          <!-- Bottom Canvas: Photo with CSS filter (reliable on iOS WebKit) -->
+          <canvas id="photo-canvas" class="absolute inset-0 w-full h-full block"></canvas>
+          <!-- Top Canvas: Crisp Iris/Pupil Overlay Circles -->
+          <canvas id="overlay-canvas" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+
+          <!-- Empty State Hint -->
+          <div id="canvas-empty-hint" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
+            <div class="w-12 h-12 rounded-full border border-dashed border-sky-400/50 flex items-center justify-center mb-2.5">
+              <div class="w-5 h-5 rounded-full border-2 border-amber-400/70"></div>
+            </div>
+            <p class="text-sm font-medium text-slate-300">尚未載入眼部照片</p>
+            <p class="text-xs text-night-muted mt-1 leading-relaxed">
+              點擊上方「📷 拍照 / 選取相片」<br/>或先按「🧪 載入範例眼睛」測試測量
+            </p>
+          </div>
+
+          <!-- Subtle Mode Indicator -->
+          <div id="canvas-mode-badge" class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-sm border border-white/10 text-[11px] text-slate-300 pointer-events-none">
+            單指拖曳：移動標尺中心
+          </div>
+        </div>
+
+        <!-- Precision Sliders & Fine-Tune Controls -->
+        <div class="space-y-3 pt-0.5">
+          <!-- Outer Circle: Iris Radius -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="flex items-center gap-1.5 font-medium text-sky-300">
+                <span class="w-2.5 h-2.5 rounded-full border border-dashed border-sky-400 inline-block"></span>
+                虹膜直徑 (Iris)
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-step-target="iris" data-step="-1" class="w-8 h-8 rounded-lg bg-night-elevated border border-night-border text-sky-300 text-base flex items-center justify-center active:bg-slate-700">−</button>
+                <span id="val-iris" class="tabular-nums text-night-muted w-14 text-center">180 px</span>
+                <button type="button" data-step-target="iris" data-step="1" class="w-8 h-8 rounded-lg bg-night-elevated border border-night-border text-sky-300 text-base flex items-center justify-center active:bg-slate-700">+</button>
+              </div>
+            </div>
+            <input id="slider-iris" type="range" min="25" max="220" step="0.5" value="90" class="w-full slider-cyan" />
+          </div>
+
+          <!-- Inner Circle: Pupil Radius -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="flex items-center gap-1.5 font-medium text-amber-400">
+                <span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 inline-block"></span>
+                瞳孔直徑 (Pupil)
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-step-target="pupil" data-step="-1" class="w-8 h-8 rounded-lg bg-night-elevated border border-night-border text-amber-400 text-base flex items-center justify-center active:bg-slate-700">−</button>
+                <span id="val-pupil" class="tabular-nums text-night-muted w-14 text-center">84 px</span>
+                <button type="button" data-step-target="pupil" data-step="1" class="w-8 h-8 rounded-lg bg-night-elevated border border-night-border text-amber-400 text-base flex items-center justify-center active:bg-slate-700">+</button>
+              </div>
+            </div>
+            <input id="slider-pupil" type="range" min="8" max="210" step="0.5" value="42" class="w-full slider-amber" />
+          </div>
+
+          <!-- Independent Pupil Center Offset (X / Y) -->
+          <div class="rounded-xl bg-night-bg/80 border border-night-border/70 p-2.5 flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-[11px] text-night-muted font-medium">瞳孔微調偏移</span>
+            <div class="flex items-center gap-3">
+              <div class="flex items-center gap-1">
+                <span class="text-[11px] text-night-muted">X</span>
+                <button type="button" data-offset-axis="x" data-step="-1" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 active:bg-slate-700">−</button>
+                <span id="val-offset-x" class="text-[11px] tabular-nums text-slate-300 w-7 text-center">0</span>
+                <button type="button" data-offset-axis="x" data-step="1" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 active:bg-slate-700">+</button>
+              </div>
+              <div class="flex items-center gap-1">
+                <span class="text-[11px] text-night-muted">Y</span>
+                <button type="button" data-offset-axis="y" data-step="-1" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 active:bg-slate-700">−</button>
+                <span id="val-offset-y" class="text-[11px] tabular-nums text-slate-300 w-7 text-center">0</span>
+                <button type="button" data-offset-axis="y" data-step="1" class="w-7 h-7 rounded-lg bg-night-elevated border border-night-border text-xs text-slate-200 active:bg-slate-700">+</button>
+              </div>
+              <button id="btn-reset-offset" type="button" class="text-[11px] px-2 py-1 rounded-md bg-night-elevated text-night-muted active:text-slate-200">歸零</button>
+            </div>
+          </div>
+
+          <!-- Zoom Slider -->
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1">
+              <span class="text-slate-300 font-medium">照片縮放 (Zoom)</span>
+              <span id="val-zoom" class="tabular-nums text-night-muted">1.00x</span>
+            </div>
+            <input id="slider-zoom" type="range" min="1" max="4" step="0.05" value="1" class="w-full slider-slate" />
+          </div>
+        </div>
+
+        <!-- Dark-Brown Iris Visibility Enhancers (CSS filter) -->
+        <div class="pt-2.5 border-t border-night-border/70 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-medium text-slate-300">深色虹膜顯影增強（亮度 / 對比）</span>
+            <button id="btn-reset-filters" type="button" class="text-[11px] px-2.5 py-1 rounded-lg bg-night-elevated border border-night-border text-night-muted active:text-slate-200">
+              重設影像
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between text-[11px] text-night-muted mb-0.5">
+                <span>亮度</span>
+                <span id="val-brightness" class="tabular-nums">100%</span>
+              </div>
+              <input id="slider-brightness" type="range" min="100" max="250" step="5" value="100" class="w-full slider-slate" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] text-night-muted mb-0.5">
+                <span>對比</span>
+                <span id="val-contrast" class="tabular-nums">100%</span>
+              </div>
+              <input id="slider-contrast" type="range" min="100" max="250" step="5" value="100" class="w-full slider-slate" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Measurement Record Form -->
+      <div class="rounded-2xl bg-night-card border border-night-border p-3.5 space-y-3.5">
+        <h2 class="text-sm font-semibold text-slate-100">紀錄表單</h2>
+
+        <!-- Prominent Subjective Glare Segmented Control -->
+        <div>
+          <label class="block text-xs text-night-muted mb-1.5">是否有主觀眩光感</label>
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-night-bg border border-night-border">
+            <button id="glare-no" type="button" class="min-h-[46px] rounded-lg text-sm font-medium transition bg-sky-950/75 text-sky-200 border border-sky-500/50">
+              無眩光
+            </button>
+            <button id="glare-yes" type="button" class="min-h-[46px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent">
+              ✨ 有明顯眩光
+            </button>
+          </div>
+        </div>
+
+        <!-- Eye Selector -->
+        <div>
+          <label class="block text-xs text-night-muted mb-1.5">眼別</label>
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-night-bg border border-night-border">
+            <button id="eye-left" type="button" class="min-h-[44px] rounded-lg text-sm font-medium transition bg-night-elevated text-sky-300 border border-sky-600/40">
+              左眼 (OS)
+            </button>
+            <button id="eye-right" type="button" class="min-h-[44px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent">
+              右眼 (OD)
+            </button>
+          </div>
+        </div>
+
+        <!-- Timestamp -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="input-datetime" class="text-xs text-night-muted">時間點</label>
+            <button id="btn-now-time" type="button" class="text-[11px] text-sky-400 active:opacity-75">更新為現在時間</button>
+          </div>
+          <input id="input-datetime" type="datetime-local" class="w-full min-h-[44px] px-3 rounded-xl bg-night-bg border border-night-border text-sm text-slate-200 focus:outline-none focus:border-sky-500" />
+        </div>
+
+        <!-- Location & Geolocation -->
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label for="input-location" class="text-xs text-night-muted">地點</label>
+            <span id="gps-status" class="text-[11px] text-night-muted"></span>
+          </div>
+          <div class="flex gap-2">
+            <input id="input-location" type="text" placeholder="例如：新竹夜間開車、家中暗室" class="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-night-bg border border-night-border text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500" />
+            <button id="btn-get-gps" type="button" class="min-h-[44px] px-3.5 rounded-xl bg-night-elevated border border-night-border text-xs font-medium text-sky-300 whitespace-nowrap active:scale-[0.98] transition">
+              📍 抓取位置
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick Context Chips -->
+        <div>
+          <label class="block text-xs text-night-muted mb-1.5">情境標籤（可複選）</label>
+          <div id="context-chips" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Optional Note -->
+        <div>
+          <label for="input-note" class="block text-xs text-night-muted mb-1.5">備註（選填）</label>
+          <input id="input-note" type="text" maxlength="120" placeholder="例如：點 0.1% Pilocarpine 後 30 分鐘" class="w-full min-h-[44px] px-3 rounded-xl bg-night-bg border border-night-border text-sm text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500" />
+        </div>
+
+        <!-- Save Button -->
+        <button id="btn-save-record" type="button" class="w-full min-h-[52px] rounded-2xl bg-sky-700/85 hover:bg-sky-600/85 border border-sky-400/40 text-white font-semibold text-base tracking-wide active:scale-[0.99] transition shadow-lg">
+          💾 儲存此次紀錄
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 歷史趨勢 ==================== -->
+    <section id="tab-history" class="hidden space-y-3.5">
+
+      <!-- Summary Stats -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="rounded-2xl bg-night-card border border-night-border p-3 text-center">
+          <div class="text-[11px] text-night-muted">總紀錄筆數</div>
+          <div id="stat-count" class="text-2xl font-bold tabular-nums text-slate-100 mt-0.5">0</div>
+        </div>
+        <div class="rounded-2xl bg-night-card border border-night-border p-3 text-center">
+          <div class="text-[11px] text-night-muted">整體平均比例</div>
+          <div id="stat-avg" class="text-2xl font-bold tabular-nums text-amber-400 mt-0.5">--%</div>
+        </div>
+      </div>
+
+      <!-- Glare vs No-Glare Comparison -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="rounded-2xl bg-orange-950/30 border border-orange-500/40 p-3 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-orange-300">✨ 有眩光平均</div>
+            <div id="stat-glare-count" class="text-[11px] text-night-muted mt-0.5">0 筆</div>
+          </div>
+          <div id="stat-glare-avg" class="text-xl font-bold tabular-nums text-orange-400">--%</div>
+        </div>
+        <div class="rounded-2xl bg-sky-950/30 border border-sky-500/40 p-3 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-medium text-sky-300">無眩光平均</div>
+            <div id="stat-noglare-count" class="text-[11px] text-night-muted mt-0.5">0 筆</div>
+          </div>
+          <div id="stat-noglare-avg" class="text-xl font-bold tabular-nums text-sky-400">--%</div>
+        </div>
+      </div>
+
+      <!-- Responsive Canvas Trend Chart -->
+      <div class="rounded-2xl bg-night-card border border-night-border p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-100">瞳孔比例趨勢圖</h2>
+            <div class="flex items-center gap-3 mt-1 text-[11px] text-night-muted">
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#f97316] inline-block"></span>有眩光</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-[#38bdf8] inline-block"></span>無眩光</span>
+            </div>
+          </div>
+          <!-- Eye Filter -->
+          <div class="flex p-0.5 rounded-lg bg-night-bg border border-night-border text-xs">
+            <button data-filter="all" class="history-filter-btn px-2.5 py-1 rounded-md bg-night-elevated text-slate-100">全部</button>
+            <button data-filter="左眼" class="history-filter-btn px-2.5 py-1 rounded-md text-night-muted">左眼</button>
+            <button data-filter="右眼" class="history-filter-btn px-2.5 py-1 rounded-md text-night-muted">右眼</button>
+          </div>
+        </div>
+
+        <div id="trend-chart-wrapper" class="w-full h-48 rounded-xl bg-night-bg border border-night-border/70 relative overflow-hidden">
+          <canvas id="trend-canvas" class="w-full h-full block"></canvas>
+          <div id="trend-empty-msg" class="absolute inset-0 flex items-center justify-center text-xs text-night-muted pointer-events-none">
+            尚無紀錄可繪製趨勢圖
+          </div>
+        </div>
+      </div>
+
+      <!-- Export & Clear Buttons -->
+      <div class="flex gap-2">
+        <button id="btn-export-csv" type="button" class="flex-1 min-h-[46px] px-4 rounded-xl bg-sky-950/70 border border-sky-500/50 text-sky-200 text-sm font-medium active:scale-[0.98] transition">
+          📥 匯出 CSV（Excel / Numbers）
+        </button>
+        <button id="btn-clear-all" type="button" class="min-h-[46px] px-3.5 rounded-xl bg-night-card border border-rose-800/60 text-rose-300 text-xs font-medium active:scale-[0.98] transition">
+          清除全部
+        </button>
+      </div>
+
+      <!-- Scrollable History List -->
+      <div id="history-list" class="space-y-2.5"></div>
+    </section>
+  </main>
+
+  <!-- Bottom Tab Bar -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-night-bg/95 backdrop-blur-md border-t border-night-border bottom-nav-safe">
+    <div class="max-w-lg mx-auto grid grid-cols-2">
+      <button id="nav-measure" type="button" class="min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-sky-300 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="8" stroke-dasharray="3 2" />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+        <span class="text-[11px] font-medium">測量紀錄</span>
+      </button>
+      <button id="nav-history" type="button" class="min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-night-muted transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 3 7-8" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 20h18" />
+        </svg>
+        <span class="text-[11px] font-medium">歷史趨勢</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-night-elevated border border-sky-500/50 text-slate-100 text-xs font-medium shadow-2xl opacity-0 pointer-events-none transition-opacity duration-200 max-w-[90vw] text-center"></div>
+
+  <!-- Custom Confirm Modal (No alert/confirm) -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="w-full max-w-xs rounded-2xl bg-night-card border border-night-border p-5 space-y-4 shadow-2xl">
+      <h3 id="confirm-title" class="text-base font-semibold text-slate-100">確認操作</h3>
+      <p id="confirm-message" class="text-xs text-night-muted leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button id="confirm-cancel" type="button" class="min-h-[44px] rounded-xl bg-night-elevated border border-night-border text-sm text-slate-300">取消</button>
+        <button id="confirm-ok" type="button" class="min-h-[44px] rounded-xl bg-rose-900/85 border border-rose-500/50 text-sm font-medium text-rose-100">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ==========================================
+      // Constants & State
+      // ==========================================
+      const STORAGE_KEY = 'pupil_iris_tracker_records_v2';
+      const WTW_KEY = 'pupil_iris_tracker_wtw_v2';
+      const MAX_IMAGE_DIM = 1024; // Safe downscale limit for iPhone 15 Pro 24MP/48MP photos
+
+      const CONTEXT_OPTIONS = [
+        '夜間戶外',
+        '暗室',
+        '點縮瞳藥水後',
+        '看螢幕',
+        '開車/騎車'
+      ];
+
+      const state = {
+        activeTab: 'measure',
+        historyFilter: 'all',
+        // Downscaled offscreen canvas holding the loaded eye photo
+        imageCanvas: null,
+        hasImage: false,
+        dragMode: 'caliper', // 'caliper' | 'pan'
+        canvasSize: 340,
+        // Photo transform
+        zoom: 1.0,
+        panX: 0,
+        panY: 0,
+        brightness: 100,
+        contrast: 100,
+        // Caliper geometry (logical CSS px)
+        cx: 170,
+        cy: 170,
+        irisRadius: 90,
+        pupilRadius: 42,
+        pupilOffsetX: 0,
+        pupilOffsetY: 0,
+        // Metadata
+        wtwMm: 11.7,
+        selectedEye: '左眼',
+        hasGlare: false,
+        selectedTags: new Set(),
+        records: []
+      };
+
+      const pointer = {
+        active: false,
+        startX: 0,
+        startY: 0,
+        origCx: 0,
+        origCy: 0,
+        origPanX: 0,
+        origPanY: 0
+      };
+
+      // ==========================================
+      // DOM References
+      // ==========================================
+      const el = {
+        tabMeasure: document.getElementById('tab-measure'),
+        tabHistory: document.getElementById('tab-history'),
+        navMeasure: document.getElementById('nav-measure'),
+        navHistory: document.getElementById('nav-history'),
+        headerCountPill: document.getElementById('header-count-pill'),
+
+        inputPhoto: document.getElementById('input-photo'),
+        btnLoadDemo: document.getElementById('btn-load-demo'),
+        loadStatusBanner: document.getElementById('load-status-banner'),
+
+        readoutRatio: document.getElementById('readout-ratio'),
+        readoutMm: document.getElementById('readout-mm'),
+        wtwDisplay: document.getElementById('wtw-display'),
+        btnWtwMinus: document.getElementById('btn-wtw-minus'),
+        btnWtwPlus: document.getElementById('btn-wtw-plus'),
+
+        modeCaliper: document.getElementById('mode-caliper'),
+        modePan: document.getElementById('mode-pan'),
+        btnAutoDetect: document.getElementById('btn-auto-detect'),
+        btnResetView: document.getElementById('btn-reset-view'),
+
+        canvasWrapper: document.getElementById('canvas-wrapper'),
+        photoCanvas: document.getElementById('photo-canvas'),
+        overlayCanvas: document.getElementById('overlay-canvas'),
+        canvasEmptyHint: document.getElementById('canvas-empty-hint'),
+        canvasModeBadge: document.getElementById('canvas-mode-badge'),
+
+        sliderIris: document.getElementById('slider-iris'),
+        sliderPupil: document.getElementById('slider-pupil'),
+        sliderZoom: document.getElementById('slider-zoom'),
+        sliderBrightness: document.getElementById('slider-brightness'),
+        sliderContrast: document.getElementById('slider-contrast'),
+        btnResetFilters: document.getElementById('btn-reset-filters'),
+        btnResetOffset: document.getElementById('btn-reset-offset'),
+
+        valIris: document.getElementById('val-iris'),
+        valPupil: document.getElementById('val-pupil'),
+        valOffsetX: document.getElementById('val-offset-x'),
+        valOffsetY: document.getElementById('val-offset-y'),
+        valZoom: document.getElementById('val-zoom'),
+        valBrightness: document.getElementById('val-brightness'),
+        valContrast: document.getElementById('val-contrast'),
+
+        glareNo: document.getElementById('glare-no'),
+        glareYes: document.getElementById('glare-yes'),
+        eyeLeft: document.getElementById('eye-left'),
+        eyeRight: document.getElementById('eye-right'),
+        inputDatetime: document.getElementById('input-datetime'),
+        btnNowTime: document.getElementById('btn-now-time'),
+        inputLocation: document.getElementById('input-location'),
+        btnGetGps: document.getElementById('btn-get-gps'),
+        gpsStatus: document.getElementById('gps-status'),
+        contextChips: document.getElementById('context-chips'),
+        inputNote: document.getElementById('input-note'),
+        btnSaveRecord: document.getElementById('btn-save-record'),
+
+        statCount: document.getElementById('stat-count'),
+        statAvg: document.getElementById('stat-avg'),
+        statGlareAvg: document.getElementById('stat-glare-avg'),
+        statGlareCount: document.getElementById('stat-glare-count'),
+        statNoGlareAvg: document.getElementById('stat-noglare-avg'),
+        statNoGlareCount: document.getElementById('stat-noglare-count'),
+
+        trendChartWrapper: document.getElementById('trend-chart-wrapper'),
+        trendCanvas: document.getElementById('trend-canvas'),
+        trendEmptyMsg: document.getElementById('trend-empty-msg'),
+        historyList: document.getElementById('history-list'),
+        btnExportCsv: document.getElementById('btn-export-csv'),
+        btnClearAll: document.getElementById('btn-clear-all'),
+
+        toast: document.getElementById('toast'),
+        confirmModal: document.getElementById('confirm-modal'),
+        confirmTitle: document.getElementById('confirm-title'),
+        confirmMessage: document.getElementById('confirm-message'),
+        confirmCancel: document.getElementById('confirm-cancel'),
+        confirmOk: document.getElementById('confirm-ok')
+      };
+
+      const photoCtx = el.photoCanvas.getContext('2d');
+      const overlayCtx = el.overlayCanvas.getContext('2d');
+
+      // ==========================================
+      // Utilities (Toast, Modal, Banners, Time)
+      // ==========================================
+      let toastTimer = null;
+      function showToast(msg, duration = 2600) {
+        el.toast.textContent = msg;
+        el.toast.classList.remove('opacity-0', 'pointer-events-none');
+        el.toast.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove('opacity-100');
+          el.toast.classList.add('opacity-0', 'pointer-events-none');
+        }, duration);
+      }
+
+      function showStatusBanner(type, message) {
+        el.loadStatusBanner.classList.remove('hidden');
+        if (type === 'loading') {
+          el.loadStatusBanner.className = 'rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border bg-sky-950/60 border-sky-500/50 text-sky-200';
+        } else if (type === 'error') {
+          el.loadStatusBanner.className = 'rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border bg-rose-950/75 border-rose-500/60 text-rose-200';
+        } else {
+          el.loadStatusBanner.className = 'rounded-xl px-3.5 py-2.5 text-xs leading-relaxed border bg-emerald-950/60 border-emerald-500/40 text-emerald-200';
+        }
+        el.loadStatusBanner.textContent = message;
+      }
+
+      function hideStatusBanner() {
+        el.loadStatusBanner.classList.add('hidden');
+      }
+
+      let confirmAction = null;
+      function openConfirm(title, msg, onConfirm) {
+        el.confirmTitle.textContent = title;
+        el.confirmMessage.textContent = msg;
+        confirmAction = onConfirm;
+        el.confirmModal.classList.remove('hidden');
+        el.confirmModal.classList.add('flex');
+      }
+      function closeConfirm() {
+        el.confirmModal.classList.add('hidden');
+        el.confirmModal.classList.remove('flex');
+        confirmAction = null;
+      }
+      el.confirmCancel.addEventListener('click', closeConfirm);
+      el.confirmOk.addEventListener('click', () => {
+        if (typeof confirmAction === 'function') confirmAction();
+        closeConfirm();
+      });
+
+      function formatLocalDatetime(date = new Date()) {
+        const pad = n => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      }
+
+      function formatDisplayTime(isoLike) {
+        return (isoLike || '').replace('T', ' ');
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // ==========================================
+      // LocalStorage Persistence
+      // ==========================================
+      function loadStorage() {
+        try {
+          const savedWtw = parseFloat(localStorage.getItem(WTW_KEY));
+          if (!isNaN(savedWtw) && savedWtw >= 10.5 && savedWtw <= 13.0) {
+            state.wtwMm = savedWtw;
+          }
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) state.records = parsed;
+          }
+        } catch (err) {
+          console.error('Storage load failed:', err);
+          state.records = [];
+        }
+        el.wtwDisplay.textContent = state.wtwMm.toFixed(1);
+        updateHeaderBadge();
+      }
+
+      function saveStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.records));
+          return true;
+        } catch (err) {
+          showToast('儲存空間不足，請先匯出 CSV 並清除舊紀錄');
+          return false;
+        }
+      }
+
+      function updateHeaderBadge() {
+        el.headerCountPill.textContent = `${state.records.length} 筆紀錄`;
+      }
+
+      // ==========================================
+      // Bulletproof iOS Safari Photo Loading Pipeline
+      // ==========================================
+      function downscaleImageToOffscreen(img) {
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        if (!srcW || !srcH) {
+          throw new Error('圖片尺寸無效 (0x0)');
+        }
+
+        let targetW = srcW;
+        let targetH = srcH;
+        if (Math.max(srcW, srcH) > MAX_IMAGE_DIM) {
+          const ratio = MAX_IMAGE_DIM / Math.max(srcW, srcH);
+          targetW = Math.max(1, Math.round(srcW * ratio));
+          targetH = Math.max(1, Math.round(srcH * ratio));
+        }
+
+        const off = document.createElement('canvas');
+        off.width = targetW;
+        off.height = targetH;
+        const ctx = off.getContext('2d');
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        return off;
+      }
+
+      function applyLoadedCanvas(offCanvas, statusMsg) {
+        state.imageCanvas = offCanvas;
+        state.hasImage = true;
+        el.canvasEmptyHint.classList.add('hidden');
+        state.zoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
+        state.cx = state.canvasSize / 2;
+        state.cy = state.canvasSize / 2;
+        state.pupilOffsetX = 0;
+        state.pupilOffsetY = 0;
+        syncSliders();
+        renderAll();
+        hideStatusBanner();
+        showToast(statusMsg || '照片已載入，可縮放並對齊標尺');
+      }
+
+      function formatFileDiagnostics(file, reason) {
+        const sizeMB = file && file.size ? (file.size / (1024 * 1024)).toFixed(2) + ' MB' : '未知大小';
+        const mime = (file && file.type) ? file.type : '未知 MIME';
+        const name = (file && file.name) ? file.name : '未命名檔案';
+        return `照片載入失敗：${reason}。\n檔案：${name}（${mime}，${sizeMB}）。若使用內嵌瀏覽器或 ProRAW/HEIC，建議改用 Safari 開啟或先截圖再選取。`;
+      }
+
+      function loadPhotoWithFallback(file) {
+        if (!file) return;
+        showStatusBanner('loading', '載入照片中...（自動降採樣以保護手機記憶體）');
+
+        const loadViaDataUrl = (firstErrReason) => {
+          try {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const img2 = new Image();
+              img2.onload = () => {
+                try {
+                  const off = downscaleImageToOffscreen(img2);
+                  applyLoadedCanvas(off, '照片已載入（相容模式）');
+                } catch (drawErr) {
+                  showStatusBanner('error', formatFileDiagnostics(file, drawErr.message || 'Canvas 繪製失敗'));
+                }
+              };
+              img2.onerror = () => {
+                showStatusBanner('error', formatFileDiagnostics(file, firstErrReason || '瀏覽器無法解碼此圖片格式'));
+              };
+              img2.src = reader.result;
+            };
+            reader.onerror = () => {
+              showStatusBanner('error', formatFileDiagnostics(file, 'FileReader 讀取檔案失敗'));
+            };
+            reader.readAsDataURL(file);
+          } catch (err) {
+            showStatusBanner('error', formatFileDiagnostics(file, err.message || '無法讀取檔案'));
+          }
+        };
+
+        // Primary path: URL.createObjectURL (lowest memory overhead on iOS)
+        if (window.URL && typeof URL.createObjectURL === 'function') {
+          let objUrl = null;
+          try {
+            objUrl = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+              try {
+                const off = downscaleImageToOffscreen(img);
+                URL.revokeObjectURL(objUrl);
+                applyLoadedCanvas(off, '照片已載入，可縮放並對齊標尺');
+              } catch (drawErr) {
+                URL.revokeObjectURL(objUrl);
+                loadViaDataUrl(drawErr.message || 'Canvas 繪製失敗');
+              }
+            };
+            img.onerror = () => {
+              URL.revokeObjectURL(objUrl);
+              loadViaDataUrl('ObjectURL 無法解碼，嘗試備援模式失敗');
+            };
+            img.src = objUrl;
+          } catch (err) {
+            if (objUrl) URL.revokeObjectURL(objUrl);
+            loadViaDataUrl(err.message);
+          }
+        } else {
+          loadViaDataUrl('');
+        }
+      }
+
+      el.inputPhoto.addEventListener('change', (evt) => {
+        const file = evt.target.files && evt.target.files[0];
+        if (file) {
+          loadPhotoWithFallback(file);
+        }
+        // Always reset so selecting the exact same photo again triggers change
+        evt.target.value = '';
+      });
+
+      // ==========================================
+      // Synthetic Realistic Dark-Brown Asian Eye
+      // ==========================================
+      function createSyntheticDarkEye() {
+        const size = 640;
+        const off = document.createElement('canvas');
+        off.width = size;
+        off.height = size;
+        const ctx = off.getContext('2d');
+
+        // Dim-room skin surround
+        const skinGrad = ctx.createRadialGradient(size / 2, size / 2, 115, size / 2, size / 2, 340);
+        skinGrad.addColorStop(0, '#5a4439');
+        skinGrad.addColorStop(1, '#1f1714');
+        ctx.fillStyle = skinGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        // Almond eye opening clip
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(42, size / 2 + 12);
+        ctx.quadraticCurveTo(size / 2, size / 2 - 190, size - 42, size / 2 + 6);
+        ctx.quadraticCurveTo(size / 2, size / 2 + 195, 42, size / 2 + 12);
+        ctx.closePath();
+        ctx.clip();
+
+        // Sclera
+        const scleraGrad = ctx.createRadialGradient(size / 2, size / 2, 100, size / 2, size / 2, 300);
+        scleraGrad.addColorStop(0, '#cac5be');
+        scleraGrad.addColorStop(0.75, '#9c948d');
+        scleraGrad.addColorStop(1, '#5e5550');
+        ctx.fillStyle = scleraGrad;
+        ctx.fillRect(0, 0, size, size);
+
+        const cx = size / 2;
+        const cy = size / 2;
+        const irisR = 165;
+        const pupilR = 84; // ~50.9% dim-light pupil
+
+        // Limbal ring
+        const limbus = ctx.createRadialGradient(cx, cy, irisR - 14, cx, cy, irisR + 6);
+        limbus.addColorStop(0, '#2a1a13');
+        limbus.addColorStop(0.65, '#170f0b');
+        limbus.addColorStop(1, 'rgba(23, 15, 11, 0)');
+        ctx.fillStyle = limbus;
+        ctx.beginPath();
+        ctx.arc(cx, cy, irisR + 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Dark-brown Asian iris
+        const irisGrad = ctx.createRadialGradient(cx, cy, pupilR, cx, cy, irisR);
+        irisGrad.addColorStop(0, '#271710');
+        irisGrad.addColorStop(0.45, '#3e261a');
+        irisGrad.addColorStop(0.85, '#2b1911');
+        irisGrad.addColorStop(1, '#190e09');
+        ctx.fillStyle = irisGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, irisR - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle iris fibers
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let a = 0; a < 180; a++) {
+          const angle = (a / 180) * Math.PI * 2;
+          ctx.strokeStyle = a % 3 === 0 ? 'rgba(98, 62, 40, 0.28)' : 'rgba(20, 11, 7, 0.35)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * (pupilR + 4), Math.sin(angle) * (pupilR + 4));
+          ctx.lineTo(Math.cos(angle) * (irisR - 8), Math.sin(angle) * (irisR - 8));
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Pupil
+        const pupilGrad = ctx.createRadialGradient(cx, cy, pupilR - 8, cx, cy, pupilR + 2);
+        pupilGrad.addColorStop(0, '#050506');
+        pupilGrad.addColorStop(0.85, '#0a0809');
+        pupilGrad.addColorStop(1, 'rgba(20, 12, 9, 0)');
+        ctx.fillStyle = pupilGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, pupilR + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Upper lid shadow
+        const lidShadow = ctx.createLinearGradient(0, cy - 190, 0, cy - 75);
+        lidShadow.addColorStop(0, 'rgba(10, 8, 8, 0.68)');
+        lidShadow.addColorStop(1, 'rgba(10, 8, 8, 0)');
+        ctx.fillStyle = lidShadow;
+        ctx.fillRect(0, cy - 190, size, 115);
+
+        // Corneal specular reflection
+        ctx.fillStyle = 'rgba(255, 252, 245, 0.85)';
+        ctx.beginPath();
+        ctx.ellipse(cx - 36, cy - 34, 13, 9, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+        return off;
+      }
+
+      el.btnLoadDemo.addEventListener('click', () => {
+        const demoCanvas = createSyntheticDarkEye();
+        applyLoadedCanvas(demoCanvas, '已載入深褐色範例眼睛，可測試「✨ 自動偵測邊界」或手動微調');
+        state.irisRadius = Math.round(state.canvasSize * (165 / 640));
+        state.pupilRadius = Math.round(state.canvasSize * (84 / 640));
+        syncSliders();
+        renderAll();
+      });
+
+      // ==========================================
+      // Canvas Sizing & Rendering
+      // ==========================================
+      function resizeCanvases() {
+        const rect = el.canvasWrapper.getBoundingClientRect();
+        if (!rect.width) return;
+
+        const oldSize = state.canvasSize || rect.width;
+        const newSize = rect.width;
+        const scale = newSize / oldSize;
+
+        state.canvasSize = newSize;
+        state.cx *= scale;
+        state.cy *= scale;
+        state.irisRadius *= scale;
+        state.pupilRadius *= scale;
+        state.pupilOffsetX *= scale;
+        state.pupilOffsetY *= scale;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        [el.photoCanvas, el.overlayCanvas].forEach(c => {
+          c.width = Math.round(newSize * dpr);
+          c.height = Math.round(newSize * dpr);
+        });
+        photoCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const maxIris = Math.round(newSize * 0.48);
+        el.sliderIris.max = maxIris;
+        el.sliderPupil.max = maxIris;
+        syncSliders();
+        renderAll();
+      }
+
+      function renderPhoto() {
+        const s = state.canvasSize;
+        photoCtx.clearRect(0, 0, s, s);
+        photoCtx.fillStyle = '#06090f';
+        photoCtx.fillRect(0, 0, s, s);
+
+        // Use CSS filter on canvas element (100% reliable on iOS Safari WebKit)
+        el.photoCanvas.style.filter = `brightness(${state.brightness}%) contrast(${state.contrast}%)`;
+
+        if (!state.imageCanvas) return;
+
+        const imgW = state.imageCanvas.width;
+        const imgH = state.imageCanvas.height;
+        const baseScale = Math.max(s / imgW, s / imgH);
+        const drawW = imgW * baseScale * state.zoom;
+        const drawH = imgH * baseScale * state.zoom;
+        const drawX = (s - drawW) / 2 + state.panX;
+        const drawY = (s - drawH) / 2 + state.panY;
+
+        photoCtx.drawImage(state.imageCanvas, drawX, drawY, drawW, drawH);
+      }
+
+      function renderOverlay() {
+        const s = state.canvasSize;
+        overlayCtx.clearRect(0, 0, s, s);
+
+        const { cx, cy, irisRadius, pupilRadius, pupilOffsetX, pupilOffsetY } = state;
+        const px = cx + pupilOffsetX;
+        const py = cy + pupilOffsetY;
+
+        overlayCtx.save();
+
+        // Iris center subtle crosshair
+        overlayCtx.strokeStyle = 'rgba(226, 232, 240, 0.4)';
+        overlayCtx.lineWidth = 1;
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(cx - 8, cy);
+        overlayCtx.lineTo(cx + 8, cy);
+        overlayCtx.moveTo(cx, cy - 8);
+        overlayCtx.lineTo(cx, cy + 8);
+        overlayCtx.stroke();
+
+        // Outer Cyan Circle: Iris
+        overlayCtx.strokeStyle = '#38bdf8';
+        overlayCtx.lineWidth = 2.2;
+        overlayCtx.setLineDash([7, 5]);
+        overlayCtx.beginPath();
+        overlayCtx.arc(cx, cy, irisRadius, 0, Math.PI * 2);
+        overlayCtx.stroke();
+
+        // Inner Amber/Rose Circle: Pupil
+        overlayCtx.setLineDash([]);
+        overlayCtx.strokeStyle = '#f59e0b';
+        overlayCtx.lineWidth = 2.2;
+        overlayCtx.beginPath();
+        overlayCtx.arc(px, py, pupilRadius, 0, Math.PI * 2);
+        overlayCtx.stroke();
+
+        // Pupil center dot
+        overlayCtx.fillStyle = '#f59e0b';
+        overlayCtx.beginPath();
+        overlayCtx.arc(px, py, 2.2, 0, Math.PI * 2);
+        overlayCtx.fill();
+
+        overlayCtx.restore();
+      }
+
+      function updateReadout() {
+        const ratio = state.irisRadius > 0 ? (state.pupilRadius / state.irisRadius) * 100 : 0;
+        const clamped = Math.min(100, Math.max(0, ratio));
+        const estMm = (clamped / 100) * state.wtwMm;
+
+        el.readoutRatio.textContent = `${clamped.toFixed(1)}%`;
+        el.readoutMm.textContent = estMm.toFixed(1);
+        el.valIris.textContent = `${Math.round(state.irisRadius * 2)} px`;
+        el.valPupil.textContent = `${Math.round(state.pupilRadius * 2)} px`;
+        el.valOffsetX.textContent = Math.round(state.pupilOffsetX);
+        el.valOffsetY.textContent = Math.round(state.pupilOffsetY);
+        el.valZoom.textContent = `${state.zoom.toFixed(2)}x`;
+        el.valBrightness.textContent = `${state.brightness}%`;
+        el.valContrast.textContent = `${state.contrast}%`;
+      }
+
+      function renderAll() {
+        renderPhoto();
+        renderOverlay();
+        updateReadout();
+      }
+
+      function syncSliders() {
+        el.sliderIris.value = state.irisRadius;
+        el.sliderPupil.value = state.pupilRadius;
+        el.sliderZoom.value = state.zoom;
+        el.sliderBrightness.value = state.brightness;
+        el.sliderContrast.value = state.contrast;
+      }
+
+      // ==========================================
+      // Auto-Detect Boundary (Pure Math Luminance)
+      // ==========================================
+      function autoDetectBoundaries() {
+        if (!state.hasImage || !state.imageCanvas) {
+          showToast('請先拍照、選取相片或載入範例眼睛');
+          return;
+        }
+
+        try {
+          const N = 160;
+          const off = document.createElement('canvas');
+          off.width = N;
+          off.height = N;
+          const ctx = off.getContext('2d', { willReadFrequently: true });
+
+          // Draw currently visible viewport from photoCanvas
+          ctx.drawImage(el.photoCanvas, 0, 0, N, N);
+          const { data } = ctx.getImageData(0, 0, N, N);
+          const lum = new Float32Array(N * N);
+
+          // Apply brightness & contrast mathematically (no ctx.filter dependency)
+          const bFactor = state.brightness / 100;
+          const cFactor = state.contrast / 100;
+          const margin = Math.floor(N * 0.14);
+          const roiSamples = [];
+
+          for (let y = 0; y < N; y++) {
+            for (let x = 0; x < N; x++) {
+              const i = (y * N + x) * 4;
+              let r = ((data[i] * bFactor - 128) * cFactor) + 128;
+              let g = ((data[i + 1] * bFactor - 128) * cFactor) + 128;
+              let b = ((data[i + 2] * bFactor - 128) * cFactor) + 128;
+              r = Math.min(255, Math.max(0, r));
+              g = Math.min(255, Math.max(0, g));
+              b = Math.min(255, Math.max(0, b));
+              const v = 0.299 * r + 0.587 * g + 0.114 * b;
+              lum[y * N + x] = v;
+
+              // Exclude bright corneal specular reflections (> 215)
+              if (x >= margin && x < N - margin && y >= margin && y < N - margin && v < 215) {
+                roiSamples.push(v);
+              }
+            }
+          }
+
+          if (roiSamples.length < 80) {
+            showToast('畫面反光過強或過暗，建議調整亮度對比後手動微調');
+            return;
+          }
+
+          roiSamples.sort((a, b) => a - b);
+          const irisThresh = roiSamples[Math.floor(roiSamples.length * 0.32)];
+
+          let sumX = 0, sumY = 0, count = 0;
+          for (let y = margin; y < N - margin; y++) {
+            for (let x = margin; x < N - margin; x++) {
+              if (lum[y * N + x] <= irisThresh) {
+                sumX += x;
+                sumY += y;
+                count++;
+              }
+            }
+          }
+
+          if (count < 35) {
+            showToast('找不到明顯虹膜邊界，請放大照片後重試或手動拉齊');
+            return;
+          }
+
+          let cx = sumX / count;
+          let cy = sumY / count;
+          let estIrisR = Math.min(N * 0.42, Math.max(N * 0.12, Math.sqrt(count / Math.PI)));
+
+          // Refine iris center within 1.15x radius
+          let rSumX = 0, rSumY = 0, rCount = 0;
+          const rLimSq = (estIrisR * 1.15) ** 2;
+          for (let y = margin; y < N - margin; y++) {
+            for (let x = margin; x < N - margin; x++) {
+              const dx = x - cx, dy = y - cy;
+              if (dx * dx + dy * dy <= rLimSq && lum[y * N + x] <= irisThresh) {
+                rSumX += x;
+                rSumY += y;
+                rCount++;
+              }
+            }
+          }
+          if (rCount > 25) {
+            cx = rSumX / rCount;
+            cy = rSumY / rCount;
+            estIrisR = Math.min(N * 0.42, Math.max(N * 0.12, Math.sqrt(rCount / Math.PI)));
+          }
+
+          // Search darkest core inside 82% of iris for pupil (ignoring specular highlights)
+          const searchR = estIrisR * 0.82;
+          const searchRSq = searchR * searchR;
+          const innerSamples = [];
+          for (let y = Math.max(0, Math.floor(cy - searchR)); y <= Math.min(N - 1, Math.ceil(cy + searchR)); y++) {
+            for (let x = Math.max(0, Math.floor(cx - searchR)); x <= Math.min(N - 1, Math.ceil(cx + searchR)); x++) {
+              const dx = x - cx, dy = y - cy;
+              const v = lum[y * N + x];
+              if (dx * dx + dy * dy <= searchRSq && v < 185) {
+                innerSamples.push(v);
+              }
+            }
+          }
+
+          let estPupilR = estIrisR * 0.45;
+          let pCx = cx, pCy = cy;
+          if (innerSamples.length > 25) {
+            innerSamples.sort((a, b) => a - b);
+            const p10 = innerSamples[Math.floor(innerSamples.length * 0.10)];
+            const p75 = innerSamples[Math.floor(innerSamples.length * 0.75)];
+            const pupilThresh = p10 + (p75 - p10) * 0.36;
+
+            let pSumX = 0, pSumY = 0, pCount = 0;
+            for (let y = Math.max(0, Math.floor(cy - searchR)); y <= Math.min(N - 1, Math.ceil(cy + searchR)); y++) {
+              for (let x = Math.max(0, Math.floor(cx - searchR)); x <= Math.min(N - 1, Math.ceil(cx + searchR)); x++) {
+                const dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy <= searchRSq && lum[y * N + x] <= pupilThresh) {
+                  pSumX += x;
+                  pSumY += y;
+                  pCount++;
+                }
+              }
+            }
+            if (pCount > 10) {
+              pCx = pSumX / pCount;
+              pCy = pSumY / pCount;
+              estPupilR = Math.sqrt(pCount / Math.PI);
+            }
+          }
+
+          estPupilR = Math.min(estIrisR * 0.82, Math.max(estIrisR * 0.18, estPupilR));
+
+          const scale = state.canvasSize / N;
+          state.cx = cx * scale;
+          state.cy = cy * scale;
+          state.irisRadius = Math.min(parseFloat(el.sliderIris.max), Math.max(parseFloat(el.sliderIris.min), estIrisR * scale));
+          state.pupilRadius = Math.min(state.irisRadius, Math.max(parseFloat(el.sliderPupil.min), estPupilR * scale));
+          state.pupilOffsetX = Math.max(-20, Math.min(20, (pCx - cx) * scale));
+          state.pupilOffsetY = Math.max(-20, Math.min(20, (pCy - cy) * scale));
+
+          syncSliders();
+          renderAll();
+          showToast('已完成初步偵測，可用 + / − 微調按鈕收斂邊界');
+        } catch (err) {
+          console.error('Auto detect error:', err);
+          showToast('自動偵測失敗，請改用手動拖曳標尺');
+        }
+      }
+
+      el.btnAutoDetect.addEventListener('click', autoDetectBoundaries);
+
+      // ==========================================
+      // Touch & Mouse Drag on Viewport
+      // ==========================================
+      function getPoint(evt) {
+        const rect = el.canvasWrapper.getBoundingClientRect();
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+        return { x: clientX - rect.left, y: clientY - rect.top };
+      }
+
+      function onDragStart(evt) {
+        if (evt.touches && evt.touches.length > 1) return;
+        evt.preventDefault();
+        const pt = getPoint(evt);
+        pointer.active = true;
+        pointer.startX = pt.x;
+        pointer.startY = pt.y;
+        pointer.origCx = state.cx;
+        pointer.origCy = state.cy;
+        pointer.origPanX = state.panX;
+        pointer.origPanY = state.panY;
+      }
+
+      function onDragMove(evt) {
+        if (!pointer.active) return;
+        evt.preventDefault();
+        const pt = getPoint(evt);
+        const dx = pt.x - pointer.startX;
+        const dy = pt.y - pointer.startY;
+        const s = state.canvasSize;
+
+        if (state.dragMode === 'caliper') {
+          state.cx = Math.min(s - 10, Math.max(10, pointer.origCx + dx));
+          state.cy = Math.min(s - 10, Math.max(10, pointer.origCy + dy));
+          renderOverlay();
+        } else {
+          const maxPan = s * state.zoom * 0.65;
+          state.panX = Math.min(maxPan, Math.max(-maxPan, pointer.origPanX + dx));
+          state.panY = Math.min(maxPan, Math.max(-maxPan, pointer.origPanY + dy));
+          renderPhoto();
+        }
+      }
+
+      function onDragEnd() {
+        pointer.active = false;
+      }
+
+      el.canvasWrapper.addEventListener('touchstart', onDragStart, { passive: false });
+      el.canvasWrapper.addEventListener('touchmove', onDragMove, { passive: false });
+      el.canvasWrapper.addEventListener('touchend', onDragEnd);
+      el.canvasWrapper.addEventListener('touchcancel', onDragEnd);
+      el.canvasWrapper.addEventListener('mousedown', onDragStart);
+      window.addEventListener('mousemove', onDragMove);
+      window.addEventListener('mouseup', onDragEnd);
+
+      // ==========================================
+      // Control Event Bindings
+      // ==========================================
+      function setDragMode(mode) {
+        state.dragMode = mode;
+        if (mode === 'caliper') {
+          el.modeCaliper.className = 'min-h-[38px] rounded-lg text-xs font-medium transition bg-night-elevated text-sky-300 shadow';
+          el.modePan.className = 'min-h-[38px] rounded-lg text-xs font-medium transition text-night-muted';
+          el.canvasModeBadge.textContent = '單指拖曳：移動標尺中心';
+        } else {
+          el.modePan.className = 'min-h-[38px] rounded-lg text-xs font-medium transition bg-night-elevated text-amber-300 shadow';
+          el.modeCaliper.className = 'min-h-[38px] rounded-lg text-xs font-medium transition text-night-muted';
+          el.canvasModeBadge.textContent = '單指拖曳：移動照片位置';
+        }
+      }
+      el.modeCaliper.addEventListener('click', () => setDragMode('caliper'));
+      el.modePan.addEventListener('click', () => setDragMode('pan'));
+
+      el.btnResetView.addEventListener('click', () => {
+        const s = state.canvasSize;
+        state.zoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
+        state.cx = s / 2;
+        state.cy = s / 2;
+        state.irisRadius = Math.round(s * 0.26);
+        state.pupilRadius = Math.round(s * 0.125);
+        state.pupilOffsetX = 0;
+        state.pupilOffsetY = 0;
+        syncSliders();
+        renderAll();
+        showToast('已重設標尺與照片位置');
+      });
+
+      el.sliderIris.addEventListener('input', e => {
+        state.irisRadius = parseFloat(e.target.value);
+        if (state.pupilRadius > state.irisRadius) {
+          state.pupilRadius = state.irisRadius;
+          el.sliderPupil.value = state.pupilRadius;
+        }
+        renderOverlay();
+        updateReadout();
+      });
+
+      el.sliderPupil.addEventListener('input', e => {
+        state.pupilRadius = Math.min(state.irisRadius, parseFloat(e.target.value));
+        el.sliderPupil.value = state.pupilRadius;
+        renderOverlay();
+        updateReadout();
+      });
+
+      document.querySelectorAll('[data-step-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.stepTarget;
+          const step = parseFloat(btn.dataset.step);
+          if (target === 'iris') {
+            state.irisRadius = Math.min(parseFloat(el.sliderIris.max), Math.max(parseFloat(el.sliderIris.min), state.irisRadius + step));
+            if (state.pupilRadius > state.irisRadius) state.pupilRadius = state.irisRadius;
+          } else {
+            state.pupilRadius = Math.min(state.irisRadius, Math.max(parseFloat(el.sliderPupil.min), state.pupilRadius + step));
+          }
+          syncSliders();
+          renderOverlay();
+          updateReadout();
+        });
+      });
+
+      document.querySelectorAll('[data-offset-axis]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const axis = btn.dataset.offsetAxis;
+          const step = parseFloat(btn.dataset.step);
+          if (axis === 'x') state.pupilOffsetX = Math.max(-35, Math.min(35, state.pupilOffsetX + step));
+          else state.pupilOffsetY = Math.max(-35, Math.min(35, state.pupilOffsetY + step));
+          renderOverlay();
+          updateReadout();
+        });
+      });
+
+      el.btnResetOffset.addEventListener('click', () => {
+        state.pupilOffsetX = 0;
+        state.pupilOffsetY = 0;
+        renderOverlay();
+        updateReadout();
+      });
+
+      el.sliderZoom.addEventListener('input', e => {
+        state.zoom = parseFloat(e.target.value);
+        renderPhoto();
+        updateReadout();
+      });
+
+      el.sliderBrightness.addEventListener('input', e => {
+        state.brightness = parseInt(e.target.value, 10);
+        renderPhoto();
+        updateReadout();
+      });
+
+      el.sliderContrast.addEventListener('input', e => {
+        state.contrast = parseInt(e.target.value, 10);
+        renderPhoto();
+        updateReadout();
+      });
+
+      el.btnResetFilters.addEventListener('click', () => {
+        state.brightness = 100;
+        state.contrast = 100;
+        syncSliders();
+        renderPhoto();
+        updateReadout();
+      });
+
+      function adjustWtw(delta) {
+        state.wtwMm = Math.round(Math.min(13.0, Math.max(10.5, state.wtwMm + delta)) * 10) / 10;
+        el.wtwDisplay.textContent = state.wtwMm.toFixed(1);
+        try { localStorage.setItem(WTW_KEY, String(state.wtwMm)); } catch (_) {}
+        updateReadout();
+      }
+      el.btnWtwMinus.addEventListener('click', () => adjustWtw(-0.1));
+      el.btnWtwPlus.addEventListener('click', () => adjustWtw(0.1));
+
+      // Subjective Glare Segmented Control
+      function setGlare(val) {
+        state.hasGlare = Boolean(val);
+        if (state.hasGlare) {
+          el.glareYes.className = 'min-h-[46px] rounded-lg text-sm font-semibold transition bg-orange-950/80 text-orange-200 border border-orange-500/60';
+          el.glareNo.className = 'min-h-[46px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent';
+        } else {
+          el.glareNo.className = 'min-h-[46px] rounded-lg text-sm font-medium transition bg-sky-950/75 text-sky-200 border border-sky-500/50';
+          el.glareYes.className = 'min-h-[46px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent';
+        }
+      }
+      el.glareNo.addEventListener('click', () => setGlare(false));
+      el.glareYes.addEventListener('click', () => setGlare(true));
+
+      // Eye Selector
+      function setEye(eye) {
+        state.selectedEye = eye;
+        if (eye === '左眼') {
+          el.eyeLeft.className = 'min-h-[44px] rounded-lg text-sm font-medium transition bg-night-elevated text-sky-300 border border-sky-600/40';
+          el.eyeRight.className = 'min-h-[44px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent';
+        } else {
+          el.eyeRight.className = 'min-h-[44px] rounded-lg text-sm font-medium transition bg-night-elevated text-amber-300 border border-amber-600/40';
+          el.eyeLeft.className = 'min-h-[44px] rounded-lg text-sm font-medium transition text-night-muted border border-transparent';
+        }
+      }
+      el.eyeLeft.addEventListener('click', () => setEye('左眼'));
+      el.eyeRight.addEventListener('click', () => setEye('右眼'));
+
+      el.btnNowTime.addEventListener('click', () => {
+        el.inputDatetime.value = formatLocalDatetime();
+        showToast('已更新為現在時間');
+      });
+
+      function renderContextChips() {
+        el.contextChips.innerHTML = '';
+        CONTEXT_OPTIONS.forEach(tag => {
+          const active = state.selectedTags.has(tag);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = tag;
+          btn.className = active
+            ? 'min-h-[38px] px-3 py-1.5 rounded-full text-xs font-medium bg-sky-950/80 border border-sky-500/60 text-sky-200 transition'
+            : 'min-h-[38px] px-3 py-1.5 rounded-full text-xs font-medium bg-night-bg border border-night-border text-night-muted transition';
+          btn.addEventListener('click', () => {
+            if (state.selectedTags.has(tag)) state.selectedTags.delete(tag);
+            else state.selectedTags.add(tag);
+            renderContextChips();
+          });
+          el.contextChips.appendChild(btn);
+        });
+      }
+
+      // Geolocation
+      el.btnGetGps.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          el.gpsStatus.textContent = '不支援定位';
+          showToast('此瀏覽器不支援定位，請手動輸入地點');
+          return;
+        }
+        el.gpsStatus.textContent = '定位中…';
+        el.btnGetGps.disabled = true;
+
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            const coords = `${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`;
+            el.inputLocation.value = coords;
+            el.gpsStatus.textContent = '已取得座標';
+            el.btnGetGps.disabled = false;
+            showToast('已填入目前經緯度，也可自行改為地點名稱');
+          },
+          err => {
+            el.btnGetGps.disabled = false;
+            const map = { 1: '定位權限被拒絕', 2: '無法取得位置', 3: '定位逾時' };
+            el.gpsStatus.textContent = map[err.code] || '定位失敗';
+            showToast(`${el.gpsStatus.textContent}，可直接手動輸入地點`);
+          },
+          { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 }
+        );
+      });
+
+      // Save Record
+      el.btnSaveRecord.addEventListener('click', () => {
+        const ratio = state.irisRadius > 0 ? (state.pupilRadius / state.irisRadius) * 100 : 0;
+        const clamped = Math.round(Math.min(100, Math.max(0, ratio)) * 10) / 10;
+        const estMm = Math.round(((clamped / 100) * state.wtwMm) * 10) / 10;
+
+        const rec = {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: el.inputDatetime.value || formatLocalDatetime(),
+          eye: state.selectedEye,
+          ratio: clamped,
+          estMm: estMm,
+          glare: state.hasGlare,
+          location: el.inputLocation.value.trim() || '未填寫',
+          tags: Array.from(state.selectedTags),
+          note: el.inputNote.value.trim()
+        };
+
+        state.records.push(rec);
+        state.records.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+        if (saveStorage()) {
+          updateHeaderBadge();
+          el.inputNote.value = '';
+          el.inputDatetime.value = formatLocalDatetime();
+          showToast(`已儲存：${rec.eye} ${rec.ratio.toFixed(1)}%${rec.glare ? '（有眩光）' : ''}`);
+        }
+      });
+
+      // ==========================================
+      // Tab Navigation & History View
+      // ==========================================
+      function switchTab(tab) {
+        state.activeTab = tab;
+        if (tab === 'measure') {
+          el.tabMeasure.classList.remove('hidden');
+          el.tabHistory.classList.add('hidden');
+          el.navMeasure.classList.replace('text-night-muted', 'text-sky-300');
+          el.navHistory.classList.replace('text-sky-300', 'text-night-muted');
+          requestAnimationFrame(resizeCanvases);
+        } else {
+          el.tabHistory.classList.remove('hidden');
+          el.tabMeasure.classList.add('hidden');
+          el.navHistory.classList.replace('text-night-muted', 'text-sky-300');
+          el.navMeasure.classList.replace('text-sky-300', 'text-night-muted');
+          renderHistoryView();
+        }
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+      el.navMeasure.addEventListener('click', () => switchTab('measure'));
+      el.navHistory.addEventListener('click', () => switchTab('history'));
+
+      document.querySelectorAll('.history-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.historyFilter = btn.dataset.filter;
+          document.querySelectorAll('.history-filter-btn').forEach(b => {
+            b.className = b === btn
+              ? 'history-filter-btn px-2.5 py-1 rounded-md bg-night-elevated text-slate-100'
+              : 'history-filter-btn px-2.5 py-1 rounded-md text-night-muted';
+          });
+          renderHistoryView();
+        });
+      });
+
+      function getFilteredRecords() {
+        if (state.historyFilter === 'all') return state.records;
+        return state.records.filter(r => r.eye === state.historyFilter);
+      }
+
+      function renderHistoryView() {
+        const list = getFilteredRecords();
+
+        el.statCount.textContent = list.length;
+        el.statAvg.textContent = list.length
+          ? `${(list.reduce((s, r) => s + r.ratio, 0) / list.length).toFixed(1)}%`
+          : '--%';
+
+        const glareList = list.filter(r => Boolean(r.glare));
+        const noGlareList = list.filter(r => !r.glare);
+        el.statGlareCount.textContent = `${glareList.length} 筆`;
+        el.statNoGlareCount.textContent = `${noGlareList.length} 筆`;
+        el.statGlareAvg.textContent = glareList.length
+          ? `${(glareList.reduce((s, r) => s + r.ratio, 0) / glareList.length).toFixed(1)}%`
+          : '--%';
+        el.statNoGlareAvg.textContent = noGlareList.length
+          ? `${(noGlareList.reduce((s, r) => s + r.ratio, 0) / noGlareList.length).toFixed(1)}%`
+          : '--%';
+
+        drawTrendCanvas(list);
+        renderHistoryList(list);
+      }
+
+      function drawTrendCanvas(list) {
+        const rect = el.trendChartWrapper.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        el.trendCanvas.width = Math.round(rect.width * dpr);
+        el.trendCanvas.height = Math.round(rect.height * dpr);
+        const ctx = el.trendCanvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const W = rect.width;
+        const H = rect.height;
+        ctx.clearRect(0, 0, W, H);
+
+        if (list.length === 0) {
+          el.trendEmptyMsg.classList.remove('hidden');
+          return;
+        }
+        el.trendEmptyMsg.classList.add('hidden');
+
+        const padL = 36, padR = 18, padT = 18, padB = 26;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        const minY = 15, maxY = 85;
+
+        const toY = v => {
+          const c = Math.min(maxY, Math.max(minY, v));
+          return padT + plotH - ((c - minY) / (maxY - minY)) * plotH;
+        };
+        const toX = idx => list.length === 1 ? padL + plotW / 2 : padL + (idx / (list.length - 1)) * plotW;
+
+        // Horizontal grid lines
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px -apple-system, sans-serif';
+        ctx.textAlign = 'right';
+        [20, 40, 60, 80].forEach(v => {
+          const y = toY(v);
+          ctx.beginPath();
+          ctx.setLineDash([3, 3]);
+          ctx.moveTo(padL, y);
+          ctx.lineTo(W - padR, y);
+          ctx.stroke();
+          ctx.fillText(`${v}%`, padL - 6, y + 3);
+        });
+        ctx.setLineDash([]);
+
+        // Connecting trend line
+        if (list.length > 1) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          list.forEach((r, i) => {
+            const x = toX(i), y = toY(r.ratio);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+        }
+
+        // Data dots: #f97316 for Glare = Yes, #38bdf8 for Glare = No
+        list.forEach((r, i) => {
+          const x = toX(i), y = toY(r.ratio);
+          ctx.fillStyle = r.glare ? '#f97316' : '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0b0f17';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        });
+
+        // X-axis date labels
+        ctx.fillStyle = '#64748b';
+        ctx.font = '10px -apple-system, sans-serif';
+        const firstDate = (list[0].timestamp || '').slice(5, 10);
+        const lastDate = (list[list.length - 1].timestamp || '').slice(5, 10);
+        if (list.length === 1) {
+          ctx.textAlign = 'center';
+          ctx.fillText(firstDate, padL + plotW / 2, H - 8);
+        } else {
+          ctx.textAlign = 'left';
+          ctx.fillText(firstDate, padL, H - 8);
+          ctx.textAlign = 'right';
+          ctx.fillText(lastDate, W - padR, H - 8);
+        }
+      }
+
+      function renderHistoryList(list) {
+        if (list.length === 0) {
+          el.historyList.innerHTML = `
+            <div class="rounded-2xl bg-night-card border border-night-border p-8 text-center">
+              <p class="text-sm text-slate-300">目前還沒有測量紀錄</p>
+              <p class="text-xs text-night-muted mt-1">回到「測量紀錄」分頁拍照並儲存後，即可在此追蹤變化</p>
+            </div>
+          `;
+          return;
+        }
+
+        const reversed = [...list].reverse();
+        el.historyList.innerHTML = reversed.map(rec => {
+          const isLeft = rec.eye === '左眼';
+          const eyeClass = isLeft
+            ? 'bg-sky-950/70 text-sky-300 border-sky-600/40'
+            : 'bg-amber-950/60 text-amber-300 border-amber-600/40';
+          const glareHtml = rec.glare
+            ? `<span class="text-[11px] px-2 py-0.5 rounded-md border font-medium bg-orange-950/80 text-orange-200 border-orange-500/50">✨ 有眩光</span>`
+            : `<span class="text-[11px] px-2 py-0.5 rounded-md border font-medium bg-night-bg text-night-muted border-night-border">無眩光</span>`;
+          const tagsHtml = (rec.tags || []).map(t =>
+            `<span class="px-2 py-0.5 rounded-full bg-night-elevated border border-night-border text-[10px] text-slate-300">${escapeHtml(t)}</span>`
+          ).join('');
+          const noteHtml = rec.note
+            ? `<p class="text-xs text-slate-300/90 mt-1.5 bg-night-bg/60 rounded-lg px-2.5 py-1.5 border border-night-border/50">${escapeHtml(rec.note)}</p>`
+            : '';
+
+          return `
+            <article class="rounded-2xl bg-night-card border border-night-border p-3.5">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] px-2 py-0.5 rounded-md border font-medium ${eyeClass}">${rec.eye}</span>
+                  ${glareHtml}
+                  <span class="text-lg font-bold tabular-nums text-slate-100">${rec.ratio.toFixed(1)}%</span>
+                  <span class="text-xs tabular-nums text-night-muted">≈ ${rec.estMm.toFixed(1)} mm</span>
+                </div>
+                <button type="button" data-delete-id="${rec.id}" class="btn-delete-rec min-w-[36px] min-h-[36px] -mt-1 -mr-1 rounded-lg flex items-center justify-center text-night-muted hover:text-rose-400 active:text-rose-400" aria-label="刪除紀錄">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 7h12M9.5 7V5.5A1.5 1.5 0 0111 4h2a1.5 1.5 0 011.5 1.5V7m-7 0l.75 11.25A2 2 0 0010.25 20h3.5a2 2 0 002-1.75L16.5 7" />
+                  </svg>
+                </button>
+              </div>
+              <div class="text-[11px] text-night-muted mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>${formatDisplayTime(rec.timestamp)}</span>
+                <span>·</span>
+                <span class="truncate">${escapeHtml(rec.location)}</span>
+              </div>
+              ${tagsHtml ? `<div class="flex flex-wrap gap-1 mt-1.5">${tagsHtml}</div>` : ''}
+              ${noteHtml}
+            </article>
+          `;
+        }).join('');
+
+        el.historyList.querySelectorAll('.btn-delete-rec').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.deleteId;
+            openConfirm('刪除此筆紀錄', '確定要刪除這筆瞳孔測量紀錄嗎？此動作無法復原。', () => {
+              state.records = state.records.filter(r => r.id !== id);
+              saveStorage();
+              updateHeaderBadge();
+              renderHistoryView();
+              showToast('已刪除該筆紀錄');
+            });
+          });
+        });
+      }
+
+      // ==========================================
+      // CSV Export (UTF-8 with BOM for Excel/Numbers)
+      // ==========================================
+      el.btnExportCsv.addEventListener('click', () => {
+        if (state.records.length === 0) {
+          showToast('目前沒有紀錄可以匯出');
+          return;
+        }
+        const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const headers = ['時間', '眼別', '瞳孔比例(%)', '預估瞳孔(mm)', '主觀眩光感', '地點', '情境', '備註'];
+        const rows = state.records.map(r => [
+          formatDisplayTime(r.timestamp),
+          r.eye,
+          r.ratio.toFixed(1),
+          r.estMm.toFixed(1),
+          r.glare ? '是' : '否',
+          r.location || '',
+          (r.tags || []).join('; '),
+          r.note || ''
+        ].map(esc).join(','));
+
+        const csvContent = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pupil_tracker_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast('已匯出 CSV 檔案');
+      });
+
+      el.btnClearAll.addEventListener('click', () => {
+        if (state.records.length === 0) {
+          showToast('目前沒有紀錄可清除');
+          return;
+        }
+        openConfirm('清除全部紀錄', `確定要刪除全部 ${state.records.length} 筆紀錄嗎？建議先匯出 CSV 備份。`, () => {
+          state.records = [];
+          saveStorage();
+          updateHeaderBadge();
+          renderHistoryView();
+          showToast('已清除全部紀錄');
+        });
+      });
+
+      // ==========================================
+      // Initialization
+      // ==========================================
+      function init() {
+        loadStorage();
+        el.inputDatetime.value = formatLocalDatetime();
+        renderContextChips();
+        setGlare(false);
+        setEye('左眼');
+        resizeCanvases();
+        window.addEventListener('resize', () => {
+          if (state.activeTab === 'measure') resizeCanvases();
+          else drawTrendCanvas(getFilteredRecords());
+        });
+      }
+
+      window.addEventListener('load', init);
+    })();
+  </script>
+</body>
+</html>
